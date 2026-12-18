@@ -1,0 +1,33 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 2s --health-retries 10
+    env:
+      TEST_REDIS_ADDR: 127.0.0.1:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go mod verify
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: docker compose config --quiet
+      - name: Smoke test the Compose stack
+        run: |
+          docker compose up --build -d
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:8081/readyz
+          curl -fsS http://127.0.0.1:8080/api/orders
+          curl -fsS http://127.0.0.1:8081/metrics | grep nexus_requests_total
+          curl -fsS --retry 60 --retry-all-errors --retry-delay 2 http://127.0.0.1:3000/api/dashboards/uid/nexus > /dev/null
+      - if: always()
+        run: docker compose down

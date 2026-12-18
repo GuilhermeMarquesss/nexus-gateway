@@ -1,0 +1,15 @@
+routes:
+  - prefix: /api/orders
+    auth: public
+    upstreams: ["http://127.0.0.1:9001", "http://127.0.0.1:9003"]
+    timeout: 2s
+  - prefix: /api/catalog
+    auth: public
+    upstreams: ["http://127.0.0.1:9002"]
+    timeout: 2s
+  - prefix: /api/private
+    auth: api_key
+    key_sha256: "754e983b1aa7c8df71729598b1b2b7f24ce8413fccc043e43277453d7e94d2c7"
+    rate_limit: {capacity: 3, interval: 10s}
+    upstreams: ["http://127.0.0.1:9002"]
+    timeout: 2s

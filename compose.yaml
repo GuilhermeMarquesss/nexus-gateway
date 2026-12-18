@@ -1,0 +1,62 @@
+x-base: &base
+  image: nexus-gateway:local
+  pull_policy: never
+  read_only: true
+  cap_drop: [ALL]
+x-gateway: &gateway
+  <<: *base
+  depends_on: [orders, orders-b, catalog, redis]
+  environment:
+    REDIS_ADDR: redis:6379
+  volumes: ["./configs:/configs:ro"]
+  command: ["-config=/configs/compose.yaml", "-listen=:8080", "-admin=:8081"]
+  stop_grace_period: 15s
+services:
+  prometheus:
+    image: prom/prometheus@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
+  grafana:
+    image: grafana/grafana@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    depends_on: [prometheus]
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/nexus.json
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+  redis:
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+  gateway:
+    <<: *gateway
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
+      - "127.0.0.1:${ADMIN_PORT:-8081}:8081"
+  gateway-b:
+    <<: *gateway
+    ports:
+      - "127.0.0.1:${GATEWAY_B_PORT:-8082}:8080"
+      - "127.0.0.1:${ADMIN_B_PORT:-8083}:8081"
+  orders:
+    <<: *base
+    entrypoint: ["/upstream", "-listen=:9001", "-name=orders"]
+  orders-b:
+    <<: *base
+    entrypoint: ["/upstream", "-listen=:9001", "-name=orders-b"]
+  catalog:
+    <<: *base
+    entrypoint: ["/upstream", "-listen=:9001", "-name=catalog"]
+volumes:
+  prometheus-data:
